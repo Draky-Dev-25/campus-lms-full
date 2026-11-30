@@ -318,67 +318,25 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
     if (saved) setFiles(JSON.parse(saved));
   }, [course.code]);
 
-  const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const handleUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+
+    // INSTANT UPLOAD: We don't read the file contents at all.
+    // We just grab the metadata (name, size, type) which is tiny.
+    const newFile = { 
+      name: file.name, 
+      size: file.size, 
+      type: file.type || 'application/pdf' 
+    };
     
-    setIsUploading(true);
-
-    try {
-      // 1. Read file to base64
-      const base64 = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => {
-          const result = reader.result as string;
-          resolve(result.split(',')[1]);
-        };
-        reader.onerror = (err) => reject(err);
-        reader.readAsDataURL(file);
-      });
-
-      // 2. Save to device
-      if (Capacitor.isNativePlatform()) {
-        await Filesystem.writeFile({
-          path: file.name,
-          data: base64,
-          directory: Directory.Documents,
-          recursive: true
-        });
-      } else {
-        // Web fallback
-        await new Promise<void>((resolve, reject) => {
-          const req = indexedDB.open("CampusLMS_DB", 1);
-          req.onupgradeneeded = (ev: any) => {
-            if (!ev.target.result.objectStoreNames.contains("files")) {
-              ev.target.result.createObjectStore("files");
-            }
-          };
-          req.onsuccess = (ev: any) => {
-            const db = ev.target.result;
-            const tx = db.transaction("files", "readwrite");
-            tx.objectStore("files").put(base64, `file_data_${course.code}_${file.name}`);
-            tx.oncomplete = () => resolve();
-            tx.onerror = () => reject(tx.error);
-          };
-          req.onerror = () => reject(req.error);
-        });
-      }
-
-      // 3. Update State
-      const newFile = { name: file.name, size: file.size, type: file.type || 'application/pdf' };
-      const updatedFiles = [...files, newFile];
-      setFiles(updatedFiles);
-      localStorage.setItem(`files_${course.code}`, JSON.stringify(updatedFiles));
-      
-      alert(`Successfully uploaded ${file.name}!`);
-      
-    } catch (err: any) {
-      console.error("Upload Error:", err);
-      alert('Error saving file: ' + (err.message || JSON.stringify(err)));
-    } finally {
-      setIsUploading(false);
-      e.target.value = '';
-    }
+    // Add to state and localStorage
+    const updatedFiles = [...files, newFile];
+    setFiles(updatedFiles);
+    localStorage.setItem(`files_${course.code}`, JSON.stringify(updatedFiles));
+    
+    // Reset input
+    e.target.value = '';
   };
 
   const handleOpenFile = async (fileName: string) => {
