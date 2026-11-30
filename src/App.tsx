@@ -330,7 +330,6 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
       type: file.type || 'application/pdf' 
     };
     
-    // Add to state and localStorage
     const updatedFiles = [...files, newFile];
     setFiles(updatedFiles);
     localStorage.setItem(`files_${course.code}`, JSON.stringify(updatedFiles));
