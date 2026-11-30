@@ -34,7 +34,10 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      # Generates a fresh android folder and syncs plugins
+      # Force delete the folder just in case GitHub cached it
+      - name: Clean existing Android folder
+        run: rm -rf android
+
       - name: Add Android Platform
         run: npx cap add android
 
