@@ -34,11 +34,11 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Capacitor
-        run: |
-          npm install @capacitor/core @capacitor/cli @capacitor/android @capacitor/filesystem
-          npx cap init "PUP Iskolar" "ph.edu.pup.iskolar" --web-dir=dist
-          npx cap add android
+      # We REMOVED the "npm install capacitor" and "npx cap init" steps here.
+      # Capacitor is already in your package.json, and the config file is already in the repo.
+
+      - name: Add Android Platform
+        run: npx cap add android
 
       - name: Sync Capacitor
         run: npx cap sync android
