@@ -1,0 +1,10 @@
+{
+  "description": "A mobile learning platform for PUP students and professors to manage courses, assignments, quizzes, grades, attendance, and class communication in one place.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
