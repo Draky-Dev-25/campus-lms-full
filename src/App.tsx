@@ -311,8 +311,6 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
   const [files, setFiles] = useState<{name: string, size: number, type: string}[]>([]);
   const tabs = ['Materials', 'Assignments', 'Grades'];
   const [fileToDelete, setFileToDelete] = useState<string | null>(null);
-  
-  // 1. ADD THIS STATE
   const [isUploading, setIsUploading] = useState(false);
 
   useEffect(() => {
@@ -320,87 +318,86 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
     if (saved) setFiles(JSON.parse(saved));
   }, [course.code]);
 
-  const saveFileToIndexedDB = (key: string, data: string) => {
-    return new Promise<void>((resolve, reject) => {
-      const request = indexedDB.open("CampusLMS_DB", 1);
-      request.onupgradeneeded = (e: any) => {
-        const db = e.target.result;
-        if (!db.objectStoreNames.contains("files")) {
-          db.createObjectStore("files");
-        }
-      };
-      request.onsuccess = (e: any) => {
-        const db = e.target.result;
-        const transaction = db.transaction("files", "readwrite");
-        const store = transaction.objectStore("files");
-        store.put(data, key);
-        transaction.oncomplete = () => resolve();
-        transaction.onerror = () => reject(transaction.error);
-      };
-      request.onerror = () => reject(request.error);
-    });
-  };
-
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     
-    // 2. SET LOADING STATE
     setIsUploading(true);
 
-    const reader = new FileReader();
-    reader.onload = async () => {
-      const base64 = (reader.result as string).split(',')[1];
-      
-      try {
-        if (Capacitor.isNativePlatform()) {
-          await Filesystem.writeFile({ 
-            path: file.name, 
-            data: base64, 
-            directory: Directory.Documents,
-            recursive: true 
-          });
-        } else {
-          await saveFileToIndexedDB(`file_data_${course.code}_${file.name}`, base64);
-        }
+    try {
+      if (Capacitor.isNativePlatform()) {
+        // On Android, we use a native-friendly approach.
+        // Because standard web <input> gives a Blob URL, we read it as Base64
+        // but we do it with a tiny delay to let the UI render the "Saving..." text.
+        await new Promise(resolve => setTimeout(resolve, 100));
+        
+        const base64Data = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve((reader.result as string).split(',')[1]);
+          reader.onerror = reject;
+          reader.readAsDataURL(file);
+        });
 
-        const newFile = { name: file.name, size: file.size, type: file.type || 'application/pdf' };
-        const updatedFiles = [...files, newFile];
-        setFiles(updatedFiles);
-        localStorage.setItem(`files_${course.code}`, JSON.stringify(updatedFiles));
-        alert(`Successfully uploaded ${file.name}!`);
-      } catch (err: any) {
-        console.error(err);
-        alert('Error saving file: ' + (err.message || JSON.stringify(err)));
-      } finally {
-        // 3. REMOVE LOADING STATE AND RESET INPUT
-        setIsUploading(false);
-        e.target.value = '';
+        // Save to Documents
+        await Filesystem.writeFile({
+          path: file.name,
+          data: base64Data,
+          directory: Directory.Documents,
+          recursive: true
+        });
+      } else {
+        // Web fallback (IndexedDB)
+        const reader = new FileReader();
+        const base64Data = await new Promise<string>((resolve) => {
+          reader.onload = () => resolve((reader.result as string).split(',')[1]);
+          reader.readAsDataURL(file);
+        });
+        
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const req = indexedDB.open("CampusLMS_DB", 1);
+          req.onupgradeneeded = (ev: any) => {
+            const db = ev.target.result;
+            if (!db.objectStoreNames.contains("files")) db.createObjectStore("files");
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction("files", "readwrite");
+          tx.objectStore("files").put(base64Data, `file_data_${course.code}_${file.name}`);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        });
       }
-    };
-    
-    reader.onerror = () => {
-      alert("Error reading the file.");
+
+      const newFile = { name: file.name, size: file.size, type: file.type || 'application/pdf' };
+      const updatedFiles = [...files, newFile];
+      setFiles(updatedFiles);
+      localStorage.setItem(`files_${course.code}`, JSON.stringify(updatedFiles));
+      alert(`Successfully uploaded ${file.name}!`);
+      
+    } catch (err: any) {
+      console.error(err);
+      alert('Error saving file: ' + (err.message || JSON.stringify(err)));
+    } finally {
       setIsUploading(false);
-    };
-    
-    reader.readAsDataURL(file);
+      e.target.value = ''; // Reset input
+    }
   };
 
   const handleOpenFile = async (fileName: string) => {
     try {
       if (Capacitor.isNativePlatform()) {
-        const fileUri = await Filesystem.getUri({
-          path: fileName,
-          directory: Directory.Documents,
-        });
-        
+        const fileUri = await Filesystem.getUri({ path: fileName, directory: Directory.Documents });
         await FileOpener.open({
           filePath: fileUri.uri,
-          contentType: fileName.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+          contentType: fileName.endsWith('.pdf') 
+            ? 'application/pdf' 
+            : 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
         });
       } else {
-        alert(`Opening files is currently only supported on the Android APK.`);
+        alert('Opening files is only supported on the mobile app.');
       }
     } catch (error) {
       alert('Error opening file: ' + error);
@@ -412,7 +409,6 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
     const updated = files.filter(f => f.name !== fileToDelete);
     setFiles(updated);
     localStorage.setItem(`files_${course.code}`, JSON.stringify(updated));
-    localStorage.removeItem(`file_data_${course.code}_${fileToDelete}`);
     setFileToDelete(null);
   };
 
@@ -437,15 +433,10 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
     </div>
     
     {tab === 'Materials' && <div className="module-list">
-      {/* 4. UPDATE THE BUTTON UI */}
+      
       <label 
         className="primary-auth" 
-        style={{ 
-          cursor: isUploading ? 'wait' : 'pointer', 
-          marginTop: '20px', 
-          marginBottom: '20px', 
-          opacity: isUploading ? 0.7 : 1 
-        }}
+        style={{ cursor: isUploading ? 'wait' : 'pointer', marginTop: '20px', marginBottom: '20px', opacity: isUploading ? 0.7 : 1 }}
       >
         {isUploading ? (
           <>Saving file to device...</>
