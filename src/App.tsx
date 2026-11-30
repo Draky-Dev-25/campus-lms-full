@@ -325,64 +325,59 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
     setIsUploading(true);
 
     try {
-      if (Capacitor.isNativePlatform()) {
-        // On Android, we use a native-friendly approach.
-        // Because standard web <input> gives a Blob URL, we read it as Base64
-        // but we do it with a tiny delay to let the UI render the "Saving..." text.
-        await new Promise(resolve => setTimeout(resolve, 100));
-        
-        const base64Data = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve((reader.result as string).split(',')[1]);
-          reader.onerror = reject;
-          reader.readAsDataURL(file);
-        });
+      // 1. Read file to base64
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const result = reader.result as string;
+          resolve(result.split(',')[1]);
+        };
+        reader.onerror = (err) => reject(err);
+        reader.readAsDataURL(file);
+      });
 
-        // Save to Documents
+      // 2. Save to device
+      if (Capacitor.isNativePlatform()) {
         await Filesystem.writeFile({
           path: file.name,
-          data: base64Data,
+          data: base64,
           directory: Directory.Documents,
           recursive: true
         });
       } else {
-        // Web fallback (IndexedDB)
-        const reader = new FileReader();
-        const base64Data = await new Promise<string>((resolve) => {
-          reader.onload = () => resolve((reader.result as string).split(',')[1]);
-          reader.readAsDataURL(file);
-        });
-        
-        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+        // Web fallback
+        await new Promise<void>((resolve, reject) => {
           const req = indexedDB.open("CampusLMS_DB", 1);
           req.onupgradeneeded = (ev: any) => {
-            const db = ev.target.result;
-            if (!db.objectStoreNames.contains("files")) db.createObjectStore("files");
+            if (!ev.target.result.objectStoreNames.contains("files")) {
+              ev.target.result.createObjectStore("files");
+            }
           };
-          req.onsuccess = () => resolve(req.result);
+          req.onsuccess = (ev: any) => {
+            const db = ev.target.result;
+            const tx = db.transaction("files", "readwrite");
+            tx.objectStore("files").put(base64, `file_data_${course.code}_${file.name}`);
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error);
+          };
           req.onerror = () => reject(req.error);
-        });
-        
-        await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction("files", "readwrite");
-          tx.objectStore("files").put(base64Data, `file_data_${course.code}_${file.name}`);
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
         });
       }
 
+      // 3. Update State
       const newFile = { name: file.name, size: file.size, type: file.type || 'application/pdf' };
       const updatedFiles = [...files, newFile];
       setFiles(updatedFiles);
       localStorage.setItem(`files_${course.code}`, JSON.stringify(updatedFiles));
+      
       alert(`Successfully uploaded ${file.name}!`);
       
     } catch (err: any) {
-      console.error(err);
+      console.error("Upload Error:", err);
       alert('Error saving file: ' + (err.message || JSON.stringify(err)));
     } finally {
       setIsUploading(false);
-      e.target.value = ''; // Reset input
+      e.target.value = '';
     }
   };
 
