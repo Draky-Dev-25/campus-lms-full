@@ -321,8 +321,14 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
     const reader = new FileReader();
     reader.onload = async () => {
       const base64 = (reader.result as string).split(',')[1];
+      
       try {
-        await Filesystem.writeFile({ path: file.name, data: base64, directory: Directory.Documents });
+        if (window.Capacitor && window.Capacitor.isNative) {
+          await Filesystem.writeFile({ path: file.name, data: base64, directory: Directory.Documents });
+        } else {
+          localStorage.setItem(`file_data_${course.code}_${file.name}`, base64);
+        }
+
         const newFile = { name: file.name, size: file.size, type: file.type || 'application/pdf' };
         const updatedFiles = [...files, newFile];
         setFiles(updatedFiles);
@@ -340,6 +346,7 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
     const updated = files.filter(f => f.name !== fileToDelete);
     setFiles(updated);
     localStorage.setItem(`files_${course.code}`, JSON.stringify(updated));
+    localStorage.removeItem(`file_data_${course.code}_${fileToDelete}`); // clean up local web storage too
     setFileToDelete(null);
   };
 
@@ -800,7 +807,7 @@ function SettingsPanel({ section, onClose, theme, setTheme, fontSize, setFontSiz
         <button className="clear-cache" style={{ marginTop: '20px' }} onClick={() => {
           if(confirm("Are you sure you want to clear all locally saved files? This action cannot be undone.")) {
              Object.keys(localStorage).forEach(key => {
-               if (key.startsWith('files_')) localStorage.removeItem(key);
+               if (key.startsWith('files_') || key.startsWith('file_data_')) localStorage.removeItem(key);
              });
              window.location.reload(); 
           }
@@ -966,6 +973,12 @@ export default function App() {
       setSettingsLoaded(true);
     };
     loadUser();
+
+    // Load courses
+    const savedCourses = localStorage.getItem('user_courses');
+    if (savedCourses) {
+      setCoursesList(JSON.parse(savedCourses));
+    }
   }, []);
 
   useEffect(() => {
@@ -1014,7 +1027,9 @@ export default function App() {
   };
 
   const handleDeleteCourse = () => {
-    setCoursesList(coursesList.filter(c => c.code !== selectedCourse.code));
+    const updated = coursesList.filter(c => c.code !== selectedCourse.code);
+    setCoursesList(updated);
+    localStorage.setItem('user_courses', JSON.stringify(updated));
     setConfirmation(null);
     setSelectedCourse(null);
   };
@@ -1056,7 +1071,9 @@ export default function App() {
       }} />}
       
       {addingCourse && <AddCourseModal onClose={() => setAddingCourse(false)} onSave={(newCourse) => {
-        setCoursesList([...coursesList, newCourse]);
+        const updated = [...coursesList, newCourse];
+        setCoursesList(updated);
+        localStorage.setItem('user_courses', JSON.stringify(updated));
         setAddingCourse(false);
       }} />}
       
