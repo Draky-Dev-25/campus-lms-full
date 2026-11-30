@@ -2,6 +2,7 @@ import { useState, type ReactNode, useEffect } from 'react';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
 import { Capacitor } from '@capacitor/core';
+import { FileOpener } from '@capacitor-community/file-opener';
 
 type IconName =
   | 'home' | 'book' | 'calendar' | 'message' | 'user' | 'bell' | 'search' | 'arrow' | 'scan'
@@ -316,6 +317,27 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
     if (saved) setFiles(JSON.parse(saved));
   }, [course.code]);
 
+  const saveFileToIndexedDB = (key: string, data: string) => {
+    return new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open("CampusLMS_DB", 1);
+      request.onupgradeneeded = (e: any) => {
+        const db = e.target.result;
+        if (!db.objectStoreNames.contains("files")) {
+          db.createObjectStore("files");
+        }
+      };
+      request.onsuccess = (e: any) => {
+        const db = e.target.result;
+        const transaction = db.transaction("files", "readwrite");
+        const store = transaction.objectStore("files");
+        store.put(data, key);
+        transaction.oncomplete = () => resolve();
+        transaction.onerror = () => reject(transaction.error);
+      };
+      request.onerror = () => reject(request.error);
+    });
+  };
+
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -324,10 +346,10 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
       const base64 = (reader.result as string).split(',')[1];
       
       try {
-        // NEW
         if (Capacitor.isNativePlatform()) {
+          await Filesystem.writeFile({ path: file.name, data: base64, directory: Directory.Documents });
         } else {
-          localStorage.setItem(`file_data_${course.code}_${file.name}`, base64);
+          await saveFileToIndexedDB(`file_data_${course.code}_${file.name}`, base64);
         }
 
         const newFile = { name: file.name, size: file.size, type: file.type || 'application/pdf' };
@@ -342,12 +364,32 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
     reader.readAsDataURL(file);
   };
 
+  const handleOpenFile = async (fileName: string) => {
+    try {
+      if (Capacitor.isNativePlatform()) {
+        const fileUri = await Filesystem.getUri({
+          path: fileName,
+          directory: Directory.Documents,
+        });
+        
+        await FileOpener.open({
+          filePath: fileUri.uri,
+          contentType: fileName.endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        });
+      } else {
+        alert(`Opening files is currently only supported on the Android APK.`);
+      }
+    } catch (error) {
+      alert('Error opening file: ' + error);
+    }
+  };
+
   const confirmDeleteFile = () => {
     if (!fileToDelete) return;
     const updated = files.filter(f => f.name !== fileToDelete);
     setFiles(updated);
     localStorage.setItem(`files_${course.code}`, JSON.stringify(updated));
-    localStorage.removeItem(`file_data_${course.code}_${fileToDelete}`); // clean up local web storage too
+    localStorage.removeItem(`file_data_${course.code}_${fileToDelete}`);
     setFileToDelete(null);
   };
 
@@ -391,7 +433,7 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
       ) : (
         <div className="material-list">
           {files.map((file, i) => (
-            <article className="material-card" key={i}>
+            <article className="material-card" key={i} onClick={() => handleOpenFile(file.name)} style={{ cursor: 'pointer' }}>
               <span className={`file-icon ${file.name.endsWith('.pdf') ? 'pdf' : file.name.endsWith('.ppt') || file.name.endsWith('.pptx') ? 'peach' : 'doc'}`} style={{ color: file.name.endsWith('.ppt') || file.name.endsWith('.pptx') ? '#b85f46' : undefined, background: file.name.endsWith('.ppt') || file.name.endsWith('.pptx') ? 'var(--peach-pale)' : undefined }}>
                 <Icon name="file" />
               </span>
@@ -399,7 +441,7 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
                 <h3>{file.name}</h3>
                 <p>{formatSize(file.size)} · Uploaded just now</p>
               </div>
-              <button aria-label="Delete" onClick={() => setFileToDelete(file.name)}>
+              <button aria-label="Delete" onClick={(e) => { e.stopPropagation(); setFileToDelete(file.name); }}>
                 <Icon name="trash" size={19} />
               </button>
             </article>
