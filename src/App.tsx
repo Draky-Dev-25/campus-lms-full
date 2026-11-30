@@ -1,6 +1,7 @@
 import { useState, type ReactNode, useEffect } from 'react';
 import { Filesystem, Directory } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
+import { Capacitor } from '@capacitor/core';
 
 type IconName =
   | 'home' | 'book' | 'calendar' | 'message' | 'user' | 'bell' | 'search' | 'arrow' | 'scan'
@@ -323,8 +324,8 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
       const base64 = (reader.result as string).split(',')[1];
       
       try {
-        if (window.Capacitor && window.Capacitor.isNative) {
-          await Filesystem.writeFile({ path: file.name, data: base64, directory: Directory.Documents });
+        // NEW
+        if (Capacitor.isNativePlatform()) {
         } else {
           localStorage.setItem(`file_data_${course.code}_${file.name}`, base64);
         }
