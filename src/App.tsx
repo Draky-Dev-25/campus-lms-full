@@ -311,6 +311,9 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
   const [files, setFiles] = useState<{name: string, size: number, type: string}[]>([]);
   const tabs = ['Materials', 'Assignments', 'Grades'];
   const [fileToDelete, setFileToDelete] = useState<string | null>(null);
+  
+  // 1. ADD THIS STATE
+  const [isUploading, setIsUploading] = useState(false);
 
   useEffect(() => {
     const saved = localStorage.getItem(`files_${course.code}`);
@@ -341,13 +344,22 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
   const handleUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    
+    // 2. SET LOADING STATE
+    setIsUploading(true);
+
     const reader = new FileReader();
     reader.onload = async () => {
       const base64 = (reader.result as string).split(',')[1];
       
       try {
         if (Capacitor.isNativePlatform()) {
-          await Filesystem.writeFile({ path: file.name, data: base64, directory: Directory.Documents });
+          await Filesystem.writeFile({ 
+            path: file.name, 
+            data: base64, 
+            directory: Directory.Documents,
+            recursive: true 
+          });
         } else {
           await saveFileToIndexedDB(`file_data_${course.code}_${file.name}`, base64);
         }
@@ -357,10 +369,21 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
         setFiles(updatedFiles);
         localStorage.setItem(`files_${course.code}`, JSON.stringify(updatedFiles));
         alert(`Successfully uploaded ${file.name}!`);
-      } catch (err) {
-        alert('Error saving file: ' + err);
+      } catch (err: any) {
+        console.error(err);
+        alert('Error saving file: ' + (err.message || JSON.stringify(err)));
+      } finally {
+        // 3. REMOVE LOADING STATE AND RESET INPUT
+        setIsUploading(false);
+        e.target.value = '';
       }
     };
+    
+    reader.onerror = () => {
+      alert("Error reading the file.");
+      setIsUploading(false);
+    };
+    
     reader.readAsDataURL(file);
   };
 
@@ -414,9 +437,28 @@ function CourseDetail({ course, onBack, onDelete }: { course: any, onBack: () =>
     </div>
     
     {tab === 'Materials' && <div className="module-list">
-      <label className="primary-auth" style={{ cursor: 'pointer', marginTop: '20px', marginBottom: '20px' }}>
-        <Icon name="plus" size={18} /> Upload Presentation / Exercise
-        <input type="file" accept=".ppt,.pptx,.pdf,.doc,.docx" style={{ display: 'none' }} onChange={handleUpload} />
+      {/* 4. UPDATE THE BUTTON UI */}
+      <label 
+        className="primary-auth" 
+        style={{ 
+          cursor: isUploading ? 'wait' : 'pointer', 
+          marginTop: '20px', 
+          marginBottom: '20px', 
+          opacity: isUploading ? 0.7 : 1 
+        }}
+      >
+        {isUploading ? (
+          <>Saving file to device...</>
+        ) : (
+          <><Icon name="plus" size={18} /> Upload Presentation / Exercise</>
+        )}
+        <input 
+          type="file" 
+          accept=".ppt,.pptx,.pdf,.doc,.docx" 
+          style={{ display: 'none' }} 
+          onChange={handleUpload} 
+          disabled={isUploading}
+        />
       </label>
 
       <div className="section-title compact" style={{ marginTop: '0' }}>
